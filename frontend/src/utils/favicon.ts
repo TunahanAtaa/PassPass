@@ -44,7 +44,7 @@ const KNOWN_SERVICES: Record<string, string> = {
 /**
  * Extracts a normalized domain from a URL or infers it from a service title.
  */
-export function extractDomain(url?: string | null, title?: string): string | null {
+export function extractDomain(url?: string | null, title?: string | null): string | null {
   // 1. Primary: Extract from URL if provided
   if (url && url.trim()) {
     let clean = url.trim();

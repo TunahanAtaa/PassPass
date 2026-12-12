@@ -6,7 +6,7 @@
  * strength meter, and Turkish localized labels.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { PasswordGenerator } from './PasswordGenerator';
 import { PasswordStrengthBar } from './PasswordStrengthBar';
 import type { PasswordCreateRequest, PasswordResponse, PasswordUpdateRequest } from '../../types/password';
@@ -26,37 +26,39 @@ export const PasswordFormModal: React.FC<PasswordFormModalProps> = ({
 }) => {
   const isEditMode = Boolean(initialData);
 
-  const [title, setTitle] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [url, setUrl] = useState('');
-  const [notes, setNotes] = useState('');
+  // Field values the form starts from when it opens: the entry being edited,
+  // or blanks for a new entry.
+  const seed = isOpen ? initialData : null;
+  const [title, setTitle] = useState(seed?.title || '');
+  const [username, setUsername] = useState(seed?.username || '');
+  const [password, setPassword] = useState(seed?.password || '');
+  const [url, setUrl] = useState(seed?.url || '');
+  const [notes, setNotes] = useState(seed?.notes || '');
 
   const [showPassword, setShowPassword] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Reset the form whenever the modal opens or the edited entry changes.
+  // Done during render (React's "adjust state when a prop changes" pattern)
+  // instead of in an effect, so there is no extra render with stale values.
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  const [prevInitialData, setPrevInitialData] = useState(initialData);
+  if (isOpen !== prevIsOpen || initialData !== prevInitialData) {
+    setPrevIsOpen(isOpen);
+    setPrevInitialData(initialData);
     if (isOpen) {
-      if (initialData) {
-        setTitle(initialData.title || '');
-        setUsername(initialData.username || '');
-        setPassword(initialData.password || '');
-        setUrl(initialData.url || '');
-        setNotes(initialData.notes || '');
-      } else {
-        setTitle('');
-        setUsername('');
-        setPassword('');
-        setUrl('');
-        setNotes('');
-      }
+      setTitle(initialData?.title || '');
+      setUsername(initialData?.username || '');
+      setPassword(initialData?.password || '');
+      setUrl(initialData?.url || '');
+      setNotes(initialData?.notes || '');
       setShowPassword(false);
       setShowGenerator(false);
       setError(null);
     }
-  }, [isOpen, initialData]);
+  }
 
   if (!isOpen) return null;
 

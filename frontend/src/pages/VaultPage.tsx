@@ -59,29 +59,44 @@ export const VaultPage: React.FC = () => {
     }, 3000);
   }, []);
 
+  // Fetches the list and settles loading/error state. Every state update runs
+  // in a promise callback (never synchronously), so it is safe to start from an
+  // effect. Same semantics as try/await/catch/finally.
+  const fetchPasswords = useCallback(
+    (): Promise<void> =>
+      passwordService
+        .listPasswords()
+        .then((res) => {
+          setItems(res.items);
+          // Preserve selected item if it still exists in the updated list
+          setSelectedItemId((prev) => {
+            if (prev && res.items.some((i) => i.id === prev)) {
+              return prev;
+            }
+            return null;
+          });
+        })
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : 'Kasa şifreleri yüklenirken hata oluştu.');
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [],
+  );
+
+  // Reload (retry / after create, edit, delete): show the spinner and clear
+  // any previous error first.
   const loadPasswords = useCallback(async () => {
     setIsLoading(true);
     setError(null);
-    try {
-      const res = await passwordService.listPasswords();
-      setItems(res.items);
-      // Preserve selected item if it still exists in the updated list
-      setSelectedItemId((prev) => {
-        if (prev && res.items.some((i) => i.id === prev)) {
-          return prev;
-        }
-        return null;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kasa şifreleri yüklenirken hata oluştu.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    await fetchPasswords();
+  }, [fetchPasswords]);
 
+  // Initial load: isLoading already starts true and error starts null.
   useEffect(() => {
-    loadPasswords();
-  }, [loadPasswords]);
+    fetchPasswords();
+  }, [fetchPasswords]);
 
   // Filter items based on active sidebar tab
   const filteredCategoryItems = useMemo(() => {
