@@ -1,10 +1,11 @@
-"""Authentication routes: register, login, and current user."""
+"""Authentication routes: register, login, logout, and current user."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.security import create_access_token
+from app.core.vault_session import vault_session_store
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -55,6 +56,31 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     )
     access_token = create_access_token(data={"sub": str(user.id)})
     return TokenResponse(access_token=access_token, vault_token=vault_token)
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Logout and revoke the vault session",
+)
+def logout(
+    current_user: User = Depends(get_current_user),
+    x_vault_token: str | None = Header(
+        default=None, description="Vault session token to revoke",
+    ),
+) -> Response:
+    """Revoke the caller's vault session, wiping the vault key from server memory.
+
+    Requires a valid Bearer JWT. The X-Vault-Token header is optional; if
+    given, the session is revoked only if it belongs to the current user
+    (another user's token is silently ignored). Always returns 204.
+
+    Note: JWTs are stateless and remain valid until they expire, but without
+    a vault session they cannot be used to read or write vault entries.
+    """
+    if x_vault_token:
+        vault_session_store.revoke(x_vault_token, current_user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

@@ -92,7 +92,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     return authService.register(credentials);
   }, []);
 
-  const logout = useCallback((): void => {
+  const logout = useCallback(async (): Promise<void> => {
+    // Ask the server to revoke the vault session first (needs the stored tokens).
+    // Local state is cleared no matter what: a failed request (network error,
+    // already-expired JWT, ...) must never leave the user logged in locally.
+    try {
+      if (tokenStorage.hasAccessToken()) {
+        await authService.logout();
+      }
+    } catch {
+      // Ignore: the server-side vault session will still expire via its TTL.
+    }
     tokenStorage.clearTokens();
     setUser(null);
     setToken(null);
@@ -106,7 +116,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const userProfile = await authService.getMe();
       setUser(userProfile);
     } catch {
-      logout();
+      await logout();
     }
   }, [logout]);
 

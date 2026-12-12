@@ -40,8 +40,19 @@ from app.core.config import settings
 class _VaultSession:
     """Internal session record holding a vault key and metadata."""
     user_id: uuid.UUID
-    vault_key: bytes
+    vault_key: bytearray  # mutable so it can be zeroed in place
     expires_at: datetime
+
+
+def _zero(buf: bytearray) -> None:
+    """Overwrite a bytearray with zeros in place.
+
+    Best-effort: copies handed out by get() (immutable bytes) and the
+    original KDF output cannot be wiped, but the long-lived copy held by
+    the store is cleared.
+    """
+    for i in range(len(buf)):
+        buf[i] = 0
 
 
 class VaultSessionStore:
@@ -51,7 +62,7 @@ class VaultSessionStore:
         store = VaultSessionStore()
         token = store.create(user_id, vault_key)
         key = store.get(token, user_id)   # Returns key or None
-        store.revoke(token)               # Explicit cleanup
+        store.revoke(token, user_id)      # Explicit cleanup
     """
 
     def __init__(self) -> None:
@@ -80,7 +91,7 @@ class VaultSessionStore:
 
             self._sessions[vault_token] = _VaultSession(
                 user_id=user_id,
-                vault_key=vault_key,
+                vault_key=bytearray(vault_key),
                 expires_at=expires_at,
             )
 
@@ -111,26 +122,35 @@ class VaultSessionStore:
             # Check expiration
             if datetime.now(timezone.utc) >= session.expires_at:
                 del self._sessions[vault_token]
+                _zero(session.vault_key)
                 return None
 
             # Ownership verification: prevent cross-user access
             if session.user_id != user_id:
                 return None
 
-            return session.vault_key
+            return bytes(session.vault_key)
 
-    def revoke(self, vault_token: str) -> None:
-        """Remove a vault session, zeroing the key from memory.
+    def revoke(self, vault_token: str, user_id: uuid.UUID) -> bool:
+        """Remove a vault session, zeroing the key in place.
+
+        The session is only revoked if it belongs to ``user_id``, so a user
+        cannot terminate another user's vault session.
 
         Args:
             vault_token: The session token to revoke.
+            user_id: The authenticated user's ID (from JWT).
+
+        Returns:
+            True if a session was revoked, False otherwise.
         """
         with self._lock:
-            session = self._sessions.pop(vault_token, None)
-            if session is not None:
-                # Overwrite key bytes in memory before discarding
-                # (best-effort; Python GC may retain copies)
-                session.vault_key = b"\x00" * len(session.vault_key)
+            session = self._sessions.get(vault_token)
+            if session is None or session.user_id != user_id:
+                return False
+            del self._sessions[vault_token]
+            _zero(session.vault_key)
+            return True
 
     def _cleanup_expired(self) -> None:
         """Remove all expired sessions. Must be called under lock."""
@@ -141,7 +161,7 @@ class VaultSessionStore:
         ]
         for token in expired_tokens:
             session = self._sessions.pop(token)
-            session.vault_key = b"\x00" * len(session.vault_key)
+            _zero(session.vault_key)
 
 
 # Module-level singleton instance

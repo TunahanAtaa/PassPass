@@ -55,6 +55,9 @@ def create_password(
     "",
     response_model=PasswordListResponse,
     summary="List all password entries",
+    # No decryption happens here, but a live vault session is still required so
+    # that a JWT alone (e.g. after logout) cannot enumerate the vault.
+    dependencies=[Depends(get_vault_key)],
 )
 def list_passwords(
     db: Session = Depends(get_db),
@@ -64,7 +67,8 @@ def list_passwords(
 
     Does not include decrypted passwords or notes in the response.
     Other users' entries are never returned.
-    No vault key needed for listing (no decryption performed).
+    Requires a live vault session (X-Vault-Token) even though nothing is
+    decrypted: after logout the JWT alone must not expose the vault.
     """
     entries = password_service.list_passwords(db, current_user.id)
     items = [PasswordListItem.model_validate(e) for e in entries]
@@ -117,6 +121,8 @@ def update_password(
     "/{entry_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a password entry",
+    # No decryption needed, but a live vault session is required (see list).
+    dependencies=[Depends(get_vault_key)],
 )
 def delete_password(
     entry_id: uuid.UUID,
@@ -126,6 +132,6 @@ def delete_password(
     """Delete a password entry from the vault.
 
     Returns 404 if the entry doesn't exist or belongs to another user.
-    No vault key needed for deletion.
+    Requires a live vault session (X-Vault-Token); a JWT alone is not enough.
     """
     password_service.delete_password(db, current_user.id, entry_id)

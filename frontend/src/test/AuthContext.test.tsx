@@ -12,6 +12,7 @@ vi.mock('../services/auth.service', () => ({
     register: vi.fn(),
     login: vi.fn(),
     getMe: vi.fn(),
+    logout: vi.fn(),
   },
 }));
 
@@ -144,9 +145,73 @@ describe('AuthContext & State Management', () => {
 
     await user.click(screen.getByRole('button', { name: /trigger logout/i }));
 
-    expect(screen.getByTestId('auth-status')).toHaveTextContent('Unauthenticated');
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Unauthenticated'));
     expect(screen.getByTestId('user-email')).toHaveTextContent('No User');
     expect(tokenStorage.getAccessToken()).toBeNull();
     expect(tokenStorage.getVaultToken()).toBeNull();
+  });
+
+  it('calls the server logout endpoint while tokens are still stored', async () => {
+    const user = userEvent.setup();
+    tokenStorage.setTokens('active-jwt', 'active-vault');
+    vi.mocked(authService.getMe).mockResolvedValueOnce(mockUser);
+
+    let tokensDuringCall: [string | null, string | null] = [null, null];
+    vi.mocked(authService.logout).mockImplementationOnce(async () => {
+      tokensDuringCall = [tokenStorage.getAccessToken(), tokenStorage.getVaultToken()];
+    });
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Authenticated'));
+    await user.click(screen.getByRole('button', { name: /trigger logout/i }));
+
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Unauthenticated'));
+    expect(authService.logout).toHaveBeenCalledTimes(1);
+    // The request must be made before local tokens are wiped
+    expect(tokensDuringCall).toEqual(['active-jwt', 'active-vault']);
+    expect(tokenStorage.getAccessToken()).toBeNull();
+  });
+
+  it('clears local state and tokens even if the server logout request fails', async () => {
+    const user = userEvent.setup();
+    tokenStorage.setTokens('active-jwt', 'active-vault');
+    vi.mocked(authService.getMe).mockResolvedValueOnce(mockUser);
+    vi.mocked(authService.logout).mockRejectedValueOnce(new Error('Network down'));
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Authenticated'));
+    await user.click(screen.getByRole('button', { name: /trigger logout/i }));
+
+    await waitFor(() => expect(screen.getByTestId('auth-status')).toHaveTextContent('Unauthenticated'));
+    expect(authService.logout).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('user-email')).toHaveTextContent('No User');
+    expect(tokenStorage.getAccessToken()).toBeNull();
+    expect(tokenStorage.getVaultToken()).toBeNull();
+  });
+
+  it('skips the server call when there is no stored access token', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('Idle'));
+    await user.click(screen.getByRole('button', { name: /trigger logout/i }));
+
+    expect(authService.logout).not.toHaveBeenCalled();
+    expect(screen.getByTestId('auth-status')).toHaveTextContent('Unauthenticated');
   });
 });

@@ -322,7 +322,7 @@ class TestPasswordList:
 
         resp = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -342,7 +342,7 @@ class TestPasswordList:
         # User A should see only their 2 entries
         resp_a = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user_a['token']}"},
+            headers=user_a["headers"],
         )
         data_a = resp_a.json()
         assert data_a["count"] == 2
@@ -352,7 +352,7 @@ class TestPasswordList:
         # User B should see only their 1 entry
         resp_b = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user_b['token']}"},
+            headers=user_b["headers"],
         )
         data_b = resp_b.json()
         assert data_b["count"] == 1
@@ -365,7 +365,7 @@ class TestPasswordList:
 
         resp = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         data = resp.json()
         for item in data["items"]:
@@ -379,7 +379,7 @@ class TestPasswordList:
         user = _register_and_login(client)
         resp = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         data = resp.json()
         assert data["count"] == 0
@@ -508,7 +508,7 @@ class TestPasswordDelete:
 
         resp = client.delete(
             f"/api/v1/passwords/{created['id']}",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         assert resp.status_code == 204
 
@@ -528,7 +528,7 @@ class TestPasswordDelete:
 
         resp = client.delete(
             f"/api/v1/passwords/{entry['id']}",
-            headers={"Authorization": f"Bearer {user_b['token']}"},
+            headers=user_b["headers"],
         )
         assert resp.status_code == 404
 
@@ -544,7 +544,7 @@ class TestPasswordDelete:
         user = _register_and_login(client)
         resp = client.delete(
             f"/api/v1/passwords/{uuid.uuid4()}",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         assert resp.status_code == 404
 
@@ -557,20 +557,20 @@ class TestPasswordDelete:
         # List should have 2
         resp = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         assert resp.json()["count"] == 2
 
         # Delete one
         client.delete(
             f"/api/v1/passwords/{e1['id']}",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
 
         # List should have 1
         resp = client.get(
             "/api/v1/passwords",
-            headers={"Authorization": f"Bearer {user['token']}"},
+            headers=user["headers"],
         )
         data = resp.json()
         assert data["count"] == 1

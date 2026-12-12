@@ -251,3 +251,132 @@ class TestUserIdentity:
         assert data["email"] == reg1["email"]
         assert data["id"] == reg1["response"].json()["id"]
         assert data["email"] != reg2["email"]
+
+
+# ===========================================================================
+# Logout Tests
+# ===========================================================================
+
+def _login_session(client: TestClient) -> dict:
+    """Register + login a fresh user; return auth headers and tokens."""
+    reg = _register_user(client)
+    assert reg["response"].status_code == 201
+    data = _login_user(client, reg["email"], reg["password"]).json()
+    return {
+        "email": reg["email"],
+        "password": reg["password"],
+        "auth": {"Authorization": f"Bearer {data['access_token']}"},
+        "vault_token": data["vault_token"],
+        "headers": {
+            "Authorization": f"Bearer {data['access_token']}",
+            "X-Vault-Token": data["vault_token"],
+        },
+    }
+
+
+def _create_entry(client: TestClient, headers: dict) -> str:
+    """Create a vault entry (requires a live vault session); return its id."""
+    resp = client.post(
+        "/api/v1/passwords",
+        json={"title": "GitHub", "password": "Secret123!"},
+        headers=headers,
+    )
+    assert resp.status_code == 201
+    return resp.json()["id"]
+
+
+class TestLogout:
+    """Tests for POST /api/v1/auth/logout."""
+
+    def test_logout_revokes_vault_session(self, client: TestClient):
+        """After logout the vault token no longer grants vault access."""
+        s = _login_session(client)
+        entry_id = _create_entry(client, s["headers"])
+        url = f"/api/v1/passwords/{entry_id}"
+        assert client.get(url, headers=s["headers"]).status_code == 200
+
+        resp = client.post("/api/v1/auth/logout", headers=s["headers"])
+        assert resp.status_code == 204
+        assert resp.content == b""
+
+        # Decryption now fails: the vault key is gone from server memory
+        assert client.get(url, headers=s["headers"]).status_code == 401
+
+    def test_list_after_logout_returns_401(self, client: TestClient):
+        """Same JWT + revoked vault token cannot list the vault."""
+        s = _login_session(client)
+        _create_entry(client, s["headers"])
+        assert client.get("/api/v1/passwords", headers=s["headers"]).status_code == 200
+
+        assert client.post("/api/v1/auth/logout", headers=s["headers"]).status_code == 204
+
+        assert client.get("/api/v1/passwords", headers=s["headers"]).status_code == 401
+
+    def test_delete_after_logout_returns_401(self, client: TestClient):
+        """Same JWT + revoked vault token cannot delete entries; entry survives."""
+        s = _login_session(client)
+        entry_id = _create_entry(client, s["headers"])
+
+        assert client.post("/api/v1/auth/logout", headers=s["headers"]).status_code == 204
+
+        resp = client.delete(f"/api/v1/passwords/{entry_id}", headers=s["headers"])
+        assert resp.status_code == 401
+
+        # Log in again: the entry must still be there
+        data = _login_user(client, s["email"], s["password"]).json()
+        fresh = {
+            "Authorization": f"Bearer {data['access_token']}",
+            "X-Vault-Token": data["vault_token"],
+        }
+        assert client.get(f"/api/v1/passwords/{entry_id}", headers=fresh).status_code == 200
+
+    def test_list_and_delete_require_vault_token_header(self, client: TestClient):
+        """A JWT alone (no X-Vault-Token) is rejected for list and delete."""
+        s = _login_session(client)
+        entry_id = _create_entry(client, s["headers"])
+
+        assert client.get("/api/v1/passwords", headers=s["auth"]).status_code == 422
+        resp = client.delete(f"/api/v1/passwords/{entry_id}", headers=s["auth"])
+        assert resp.status_code == 422
+        # Entry was not deleted
+        assert client.get(f"/api/v1/passwords/{entry_id}", headers=s["headers"]).status_code == 200
+
+    def test_me_still_works_after_logout(self, client: TestClient):
+        """Non-vault endpoints keep working with the JWT until it expires."""
+        s = _login_session(client)
+        assert client.post("/api/v1/auth/logout", headers=s["headers"]).status_code == 204
+        assert client.get("/api/v1/auth/me", headers=s["auth"]).status_code == 200
+
+    def test_logout_without_vault_token(self, client: TestClient):
+        """X-Vault-Token is optional; logout still succeeds."""
+        s = _login_session(client)
+        resp = client.post("/api/v1/auth/logout", headers=s["auth"])
+        assert resp.status_code == 204
+
+    def test_logout_requires_authentication(self, client: TestClient):
+        """Logout without a JWT returns 401."""
+        resp = client.post("/api/v1/auth/logout", headers={"X-Vault-Token": "abc"})
+        assert resp.status_code == 401
+
+    def test_logout_is_idempotent(self, client: TestClient):
+        """Logging out twice with the same vault token is fine."""
+        s = _login_session(client)
+        assert client.post("/api/v1/auth/logout", headers=s["headers"]).status_code == 204
+        assert client.post("/api/v1/auth/logout", headers=s["headers"]).status_code == 204
+
+    def test_cannot_revoke_other_users_vault_session(self, client: TestClient):
+        """User B sending user A's vault token to /logout does not kill A's session."""
+        victim = _login_session(client)
+        attacker = _login_session(client)
+        entry_id = _create_entry(client, victim["headers"])
+
+        resp = client.post(
+            "/api/v1/auth/logout",
+            headers={**attacker["auth"], "X-Vault-Token": victim["vault_token"]},
+        )
+        assert resp.status_code == 204
+
+        # Victim's vault session is still alive
+        resp = client.get(f"/api/v1/passwords/{entry_id}", headers=victim["headers"])
+        assert resp.status_code == 200
+

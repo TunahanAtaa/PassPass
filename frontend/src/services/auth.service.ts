@@ -4,6 +4,7 @@
  * Interacts with FastAPI /api/v1/auth endpoints:
  * - register: POST /api/v1/auth/register
  * - login: POST /api/v1/auth/login
+ * - logout: POST /api/v1/auth/logout
  * - getMe: GET /api/v1/auth/me
  */
 
@@ -32,6 +33,17 @@ export const authService = {
       body: JSON.stringify(data),
       skipAuth: true,
       skipVaultAuth: true,
+    });
+  },
+
+  /**
+   * Revokes the vault session on the server (wipes the vault key from server memory).
+   * Sends the Bearer JWT and the X-Vault-Token header from token storage, so it must
+   * be called BEFORE local tokens are cleared.
+   */
+  async logout(): Promise<void> {
+    await apiClient<void>('/api/v1/auth/logout', {
+      method: 'POST',
     });
   },
 
