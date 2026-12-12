@@ -73,6 +73,16 @@ alembic upgrade head
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+**Reverse proxy (Nginx, Caddy, Traefik vb.) arkasında çalıştırma:**
+
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8000 \
+  --proxy-headers --forwarded-allow-ips=<proxy_ip>
+```
+
+> [!IMPORTANT]
+> Bu seçenekler olmadan uvicorn istemci IP'si olarak proxy'nin adresini görür; böylece tüm kullanıcılar tek bir IP'den geliyormuş gibi görünür ve `/auth/login` ile `/auth/register` için aynı hız sınırını (varsayılan dakikada 5) paylaşır. `<proxy_ip>` yerine yalnızca güvendiğiniz proxy'nin adresini yazın (`*` kullanmayın; aksi hâlde herkes `X-Forwarded-For` başlığıyla IP'sini taklit ederek limiti atlatabilir). Varsayılan davranış değişmez: bu seçenekleri vermezseniz uvicorn yönlendirme başlıklarını dikkate almaz.
+
 ### 6. API Dokümantasyonu & Health Check
 
 - **Health Check**: [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)

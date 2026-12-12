@@ -10,7 +10,7 @@
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg?style=for-the-badge&logo=docker&logoColor=white)
 ![Argon2id](https://img.shields.io/badge/KDF-Argon2id-critical.svg?style=for-the-badge)
 ![AES-256-GCM](https://img.shields.io/badge/Cipher-AES--256--GCM-success.svg?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Tests-181%20Automated-brightgreen.svg?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-229%20Automated-brightgreen.svg?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)
 
 <p align="center">
@@ -33,16 +33,18 @@
 
 ## 🌟 Öne Çıkan Özellikler
 
-- 🛡️ **Zero-Knowledge Yaklaşımı**: Master password ve kasa şifreleme anahtarı (`vault_key`) veritabanında **asla** saklanmaz; yalnızca kullanıcı oturumu süresince RAM'de tutulur.
+- 🛡️ **Sunucu Taraflı Şifreleme (zero-knowledge değildir)**: Master password ve kasa şifreleme anahtarı (`vault_key`) veritabanında **asla** saklanmaz; anahtar yalnızca kullanıcı oturumu süresince sunucu RAM'inde tutulur. Ancak anahtar türetme ve şifre çözme **sunucuda** yapılır; ayrıntılar için [Mimari Hakkında Dürüst Not](#️-mimari-hakkında-dürüst-not-zero-knowledge-değildir) bölümüne bakın.
 - 🔑 **Argon2id KDF**: Kullanıcıya özel 16 baytlık rastgele salt ile GPU/ASIC tabanlı kaba kuvvet (brute-force) saldırılarının hesaplama ve bellek maliyetini ciddi ölçüde artırır (`m=64MB, t=3, p=4`).
 - 🔒 **AES-256-GCM Kimlik Doğrulamalı Şifreleme**: Her kayıt için benzersiz 12 baytlık rastgele Nonce ve 16 baytlık Auth Tag ile kriptografik bütünlük doğrulaması (integrity authentication) sağlar.
-- ⏱️ **İzole Kasa Oturumu (`vault_token`)**: `vault_key` sunucu tarafındaki thread-safe in-memory oturum deposunda tutulur; istemciye yalnızca kısa ömürlü, opak UUID `vault_token` iletilir. Çıkış yapıldığında oturum deposundaki referans derhal temizlenir.
+- ⏱️ **İzole Kasa Oturumu (`vault_token`)**: `vault_key` sunucu tarafındaki thread-safe in-memory oturum deposunda tutulur; istemciye yalnızca kısa ömürlü, opak UUID `vault_token` iletilir. Çıkış yapıldığında (`POST /auth/logout`) kasa oturumu sunucuda iptal edilir ve anahtar baytları bellekte sıfırlanır.
 - 🎲 **Kriptografik Güvenli Şifre Üretici**: Web Crypto API (`window.crypto.getRandomValues`) tabanlı, özelleştirilebilir uzunluk ve karakter setli güçlü şifre üretimi.
 - 📊 **Gerçek Zamanlı Şifre Gücü Ölçer**: Entropi ve karakter dağılımı analizine dayalı anlık güç göstergesi.
 - 📋 **Tek Tıkla Pano Kopyalama**: Hassas bilgilerin hızlı ve güvenli kopyalanması.
 - 🎨 **Modern Glassmorphism UI**: Vanilla CSS ile hazırlanmış, sıfır harici CSS framework bağımlılığına sahip, karanlık mod odaklı ve responsive kullanıcı arayüzü.
 - 🩺 **Canlı Sağlık & Durum Kontrolü**: Veritabanı ve servis durumunu anlık izleyen `/api/v1/health` uç noktası ve arayüz indikatörü.
-- 🧪 **181 Adet Otomatik Test**: 104 adet Pytest backend testi (birim + entegrasyon + E2E smoke) ve 77 adet Vitest/RTL frontend testi ile doğrulanmış kararlı mimari.
+- 🚦 **Giriş Denemesi Sınırlama**: `/auth/login` ve `/auth/register` uç noktaları IP başına hız sınırına tabidir (varsayılan dakikada 5, `slowapi`). Her giriş iki Argon2id (~64 MB) hesaplaması yaptığından bu, kaba kuvvet ve kaynak tüketme saldırılarını yavaşlatır.
+- ⏲️ **Kullanıcı Sayımına Karşı Zamanlama Eşitleme**: Kayıtlı olmayan bir e-posta ile giriş denendiğinde de sahte bir Argon2id hash'ine karşı doğrulama çalıştırılır; böylece yanıt süresi bir e-postanın kayıtlı olup olmadığını ele vermez.
+- 🧪 **229 Adet Otomatik Test**: 136 adet Pytest backend testi (birim + entegrasyon) ve 93 adet Vitest/RTL frontend testi ile doğrulanmış kararlı mimari.
 
 ---
 
@@ -87,6 +89,27 @@ flowchart TD
     CIPHER_DB --> AES_DEC
 ```
 
+### ⚠️ Mimari Hakkında Dürüst Not (Zero-Knowledge Değildir)
+
+PassPass **zero-knowledge (sıfır bilgi) bir şifre yöneticisi değildir.** Bitwarden veya 1Password gibi istemci tarafında şifreleyen ürünlerden farklı olarak:
+
+- **Master password sunucuya gider.** Giriş sırasında parola (TLS üzerinden) düz metin olarak backend'e gönderilir.
+- **Anahtar sunucuda türetilir.** `vault_key`, Argon2id ile backend üzerinde hesaplanır ve oturum süresince sunucu belleğinde tutulur.
+- **Şifreleme ve şifre çözme sunucuda yapılır.** Tarayıcıya kayıtların çözülmüş hâli gönderilir.
+- **Sonuç:** Sunucu ele geçirilirse (root erişimi, bellek dökümü, kötü amaçlı kod enjeksiyonu vb.) **o anda oturumu açık olan kullanıcıların** kasa anahtarları ve verileri görülebilir; saldırgan ayrıca bu süre zarfında giriş yapan kullanıcıların master password'lerini yakalayabilir. Oturumu kapalı kullanıcıların verileri ise yalnızca veritabanından elde edilemez: anahtar DB'de bulunmaz ve her kullanıcı için Argon2id ile parolaya karşı kaba kuvvet gerektirir.
+
+**Veritabanında neler şifreli?**
+
+| Alan | Veritabanında |
+| :--- | :--- |
+| `password` | 🔒 AES-256-GCM ile şifreli |
+| `notes` | 🔒 AES-256-GCM ile şifreli |
+| `title` | ⚠️ **Açık metin** |
+| `username` | ⚠️ **Açık metin** |
+| `url` | ⚠️ **Açık metin** |
+
+Veritabanına erişen biri şifreleri ve notları okuyamaz, ancak hangi kullanıcının hangi servislerde hangi kullanıcı adıyla hesabı olduğunu görebilir.
+
 ### Güvenlik Prensipleri Detayı
 
 1. **Master Password KDF (Argon2id)**:
@@ -94,9 +117,10 @@ flowchart TD
    - Master password hash'i (`user.hashed_password`) ile kasa anahtarı (`vault_key`) birbirinden bağımsız adımlarda ve farklı amaçlarla işlenir.
 2. **Kasa Oturumu & Bellek İzolasyonu (`VaultSessionStore`)**:
    - `vault_key`, API yanıtlarında veya veritabanında asla kalıcı olarak saklanmaz.
-   - Yalnızca RAM üzerinde thread-safe bir oturum deposunda tutulur; kullanıcı çıkış yaptığında veya oturum süresi dolduğunda referansı oturum deposundan kaldırılır.
+   - Yalnızca RAM üzerinde thread-safe bir oturum deposunda, değiştirilebilir `bytearray` olarak tutulur.
+   - Kullanıcı çıkış yaptığında frontend `POST /api/v1/auth/logout` çağırır; sunucu oturumu siler ve anahtar baytlarının üzerine yerinde sıfır yazar. Oturum süresi dolduğunda da aynı temizlik yapılır. Bir kullanıcı başkasının `vault_token`'ı ile onun oturumunu kapatamaz.
 3. **AES-256-GCM Kimlik Doğrulamalı Şifreleme**:
-   - Her kasa kaydının şifresi ve notu için ayrı, rastgele 12 bayt IV/Nonce üretilir.
+   - Yalnızca `password` ve `notes` alanları şifrelenir (bkz. yukarıdaki tablo). Her kasa kaydının şifresi ve notu için ayrı, rastgele 12 bayt IV/Nonce üretilir.
    - 16 baytlık kimlik doğrulama etiketi (Auth Tag) ile veride en ufak bir bit manipülasyonu olması durumunda bütünlük doğrulaması başarısız olur ve işlem anında reddedilir.
 4. **Kriptografik Rastgelelik (CSPRNG)**:
    - Arayüzdeki şifre üretici hiçbir koşulda zayıf psödo-rastgele `Math.random()` kullanmaz; doğrudan tarayıcının `window.crypto.getRandomValues` fonksiyonu ile çalışır.
@@ -110,8 +134,10 @@ flowchart TD
 
 - **Güvenilir Dağıtım Ortamı Varsayımı (Trusted Deployment)**: PassPass, istemci ve sunucu süreçlerinin güvenli ve güvenilir bir barındırma ortamında çalıştığını varsayar. Taşıma katmanı güvenliği (TLS 1.3 / HTTPS) zorunludur; aksi takdirde ağ dinleme (MitM) saldırılarına karşı token ve parolalar korunamayabilir.
 - **Sunucu Bellek Güvenliği (Server Memory & Process Compromise)**: Şifre çözme işlemleri backend üzerinde gerçekleştirildiği için, aktif bir kullanıcı oturumu sırasında sunucu işletim sistemi düzeyinde yetkisiz kök (root) erişimi, bellek dökümü (memory dump) veya uygulama sürecinin ele geçirilmesi durumunda RAM'de bulunan `vault_key` anahtarları açığa çıkabilir. PassPass, tamamen ele geçirilmiş (fully compromised) bir işletim sistemi çekirdeğine karşı koruma iddiasında bulunmaz.
-- **Python Bellek Yönetimi**: Kullanıcı oturumu kapattığında veya oturum zaman aşımına uğradığında `VaultSessionStore` nesnesi referansı bellekten derhal kaldırır; ancak Python'un dahili çöp toplayıcısı (Garbage Collector) ve bellek tahsis mekanizmaları nedeniyle baytların fiziksel RAM üzerinde anında sıfırlandığı (zeroization) donanımsal düzeyde garanti edilemez.
-- **Master Password Kurtarma**: Sıfır bilgi prensibi gereği master password veritabanında tutulmadığından, unutulan veya kaybedilen master password'ler için sunucu tarafında bir parola sıfırlama mekanizması bulunmaz; kasanın kurtarılması matematiksel olarak mümkün değildir.
+- **Python Bellek Yönetimi**: Kullanıcı çıkış yaptığında veya oturum zaman aşımına uğradığında `VaultSessionStore`, saklanan `bytearray` anahtarın üzerine yerinde sıfır yazar. Bu en iyi çaba (best-effort) bir önlemdir: KDF'nin ürettiği ilk `bytes` nesnesi ve istek sırasında şifreleme için verilen `bytes` kopyaları Python'da değiştirilemez olduğundan sıfırlanamaz; bunlar çöp toplayıcı tarafından serbest bırakılana kadar bellekte kalabilir.
+- **JWT Geçerliliği**: JWT'ler durumsuzdur (stateless); çıkış sonrasında süresi dolana kadar teknik olarak geçerli kalır. Ancak tüm `/api/v1/passwords` uç noktaları (listeleme ve silme dahil) geçerli bir kasa oturumu (`X-Vault-Token`) ister ve çıkışta bu oturum silinir. Bu yüzden çıkıştan sonra JWT ile kasa kayıtları listelenemez, okunamaz, eklenemez, değiştirilemez veya silinemez (`401`); yalnızca `/auth/me` gibi kasa dışı uç noktalar JWT'nin süresi dolana kadar çalışmaya devam eder.
+- **Tek Süreçli Oturum Deposu & Hız Sınırı**: Kasa oturumları ve hız sınırı sayaçları süreç belleğinde tutulur; sunucu yeniden başlatıldığında sıfırlanır ve çok süreçli/çok sunuculu dağıtımlarda paylaşılmaz.
+- **Master Password Kurtarma**: Master password ve kasa anahtarı veritabanında tutulmadığından, unutulan veya kaybedilen master password'ler için sunucu tarafında bir parola sıfırlama mekanizması bulunmaz; kasanın kurtarılması matematiksel olarak mümkün değildir.
 
 ---
 
@@ -159,7 +185,7 @@ passpass/
 │   │   ├── schemas/               # Pydantic girdi/çıktı DTO modelleri
 │   │   ├── services/              # İş mantığı katmanı (AuthService, PasswordService)
 │   │   └── main.py                # FastAPI app başlatıcı, CORS ve middleware
-│   ├── tests/                     # 104 adet Pytest birim/entegrasyon testi
+│   ├── tests/                     # 136 adet Pytest birim/entegrasyon testi
 │   │   └── test_e2e_smoke.py      # Canlı sunucu E2E duman testi
 │   ├── .env.example               # Backend ortam şablonu
 │   ├── alembic.ini                # Alembic yapılandırması
@@ -176,7 +202,7 @@ passpass/
 │   │   ├── lib/                   # Fetch tabanlı merkezi api-client
 │   │   ├── pages/                 # LoginPage, RegisterPage, VaultPage
 │   │   ├── services/              # auth.service.ts, password.service.ts
-│   │   ├── test/                  # 77 adet Vitest & Testing Library testi
+│   │   ├── test/                  # 93 adet Vitest & Testing Library testi
 │   │   ├── types/                 # TypeScript arayüz ve tip tanımları
 │   │   ├── utils/                 # password-generator, password-strength
 │   │   ├── App.tsx                # Rota tanımları (Public / Protected)
@@ -249,6 +275,16 @@ alembic upgrade head
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+**Reverse proxy (Nginx, Caddy, Traefik vb.) arkasında çalıştırma:**
+
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8000 \
+  --proxy-headers --forwarded-allow-ips=<proxy_ip>
+```
+
+> [!IMPORTANT]
+> Bu seçenekler olmadan uvicorn istemci IP'si olarak proxy'nin adresini görür; böylece tüm kullanıcılar tek bir IP'den geliyormuş gibi görünür ve `/auth/login` ile `/auth/register` için aynı hız sınırını (varsayılan dakikada 5) paylaşır. `<proxy_ip>` yerine yalnızca güvendiğiniz proxy'nin adresini yazın (`*` kullanmayın; aksi hâlde herkes `X-Forwarded-For` başlığıyla IP'sini taklit ederek limiti atlatabilir). Varsayılan davranış değişmez: bu seçenekleri vermezseniz uvicorn yönlendirme başlıklarını dikkate almaz.
+
 - 🌐 **Backend API**: [http://localhost:8000](http://localhost:8000)
 - 📚 **Swagger UI Dokümantasyonu**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - 📖 **ReDoc Dokümantasyonu**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
@@ -284,20 +320,20 @@ Tüm API uç noktaları `/api/v1` önekiyle sunulur. İnteraktif test ve şemala
 
 | Metot | Uç Nokta | Yetkilendirme | Açıklama |
 | :--- | :--- | :---: | :--- |
-| `POST` | `/api/v1/auth/register` | Yok | Yeni kullanıcı kaydı oluşturur, benzersiz KDF salt üretir. |
-| `POST` | `/api/v1/auth/login` | Yok | Giriş yapar; `access_token` (JWT) ve `vault_token` döndürür. |
-| `POST` | `/api/v1/auth/logout` | `Bearer` + `Vault-Token` | Kasa oturum anahtarını bellekten temizler ve oturumu kapatır. |
+| `POST` | `/api/v1/auth/register` | Yok | Yeni kullanıcı kaydı oluşturur, benzersiz KDF salt üretir. IP başına hız sınırlı. |
+| `POST` | `/api/v1/auth/login` | Yok | Giriş yapar; `access_token` (JWT) ve `vault_token` döndürür. IP başına hız sınırlı (aşılırsa `429`). |
+| `POST` | `/api/v1/auth/logout` | `Bearer` (+ opsiyonel `X-Vault-Token`) | Kasa oturumunu sunucuda iptal eder, anahtarı bellekte sıfırlar; `204` döner. Token başka kullanıcıya aitse yok sayılır. |
 | `GET` | `/api/v1/auth/me` | `Bearer` | Aktif kullanıcının profil bilgilerini getirir. |
 
 ### Şifre Kasası (`/api/v1/passwords`)
 
 | Metot | Uç Nokta | Yetkilendirme | Açıklama |
 | :--- | :--- | :---: | :--- |
-| `GET` | `/api/v1/passwords` | `Bearer` | Kullanıcının kasa özet listesini getirir (hassas alanlar liste görünümünde dönmez). |
+| `GET` | `/api/v1/passwords` | `Bearer` + `Vault-Token` | Kullanıcının kasa özet listesini getirir (hassas alanlar liste görünümünde dönmez). Şifre çözmez, ancak çıkış sonrası JWT ile listelemeyi engellemek için kasa oturumu ister. |
 | `POST` | `/api/v1/passwords` | `Bearer` + `Vault-Token` | Yeni şifre kaydını AES-256-GCM ile şifreleyerek kasaya ekler. |
 | `GET` | `/api/v1/passwords/{id}` | `Bearer` + `Vault-Token` | Belirtilen kaydı çözer (`decrypted`) ve detayları döndürür. |
 | `PUT` | `/api/v1/passwords/{id}` | `Bearer` + `Vault-Token` | Mevcut kaydı günceller ve yeniden şifreler. |
-| `DELETE` | `/api/v1/passwords/{id}` | `Bearer` | Kaydı kasadan kalıcı olarak siler. |
+| `DELETE` | `/api/v1/passwords/{id}` | `Bearer` + `Vault-Token` | Kaydı kasadan kalıcı olarak siler. Kasa oturumu ister. |
 
 ### Sistem Sağlığı (`/api/v1/health`)
 
@@ -310,7 +346,12 @@ Tüm API uç noktaları `/api/v1` önekiyle sunulur. İnteraktif test ve şemala
 ## ⚙️ Ortam Değişkenleri (Environment Variables)
 
 > [!WARNING]
-> Aşağıdaki değerler **şablon / geliştirme placeholder** değerleridir. `POSTGRES_PASSWORD` ve `JWT_SECRET_KEY` alanları kasıtlı olarak boş bırakılmıştır. Bu değerler kesinlikle production ortamında kullanılmamalı; production kurulumlarında `openssl rand -hex 32` benzeri kriptografik olarak güçlü rastgele dizgiler atanmalıdır.
+> Aşağıdaki değerler **şablon / geliştirme placeholder** değerleridir. `POSTGRES_PASSWORD` ve `JWT_SECRET_KEY` alanları kasıtlı olarak boş bırakılmıştır.
+>
+> **`JWT_SECRET_KEY` zorunludur:** Boşsa, `your_jwt_secret_key_here` placeholder'ı ise veya 32 karakterden kısaysa backend açılışta hata vererek başlamaz. Üretmek için:
+> ```bash
+> openssl rand -hex 32
+> ```
 
 ### Kök Dizin (`.env`)
 ```ini
@@ -326,15 +367,19 @@ POSTGRES_PORT=5432
 ```ini
 PROJECT_NAME="PassPass API"
 API_V1_STR="/api/v1"
-DEBUG=True
+DEBUG=False
 POSTGRES_SERVER=localhost
 POSTGRES_PORT=5432
 POSTGRES_USER=passpass
 POSTGRES_PASSWORD=
 POSTGRES_DB=passpass_db
 CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
+# Zorunlu: `openssl rand -hex 32` çıktısını yapıştırın
 JWT_SECRET_KEY=
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES=30
+# Hız sınırı (login/register, IP başına)
+RATE_LIMIT_ENABLED=true
+AUTH_RATE_LIMIT=5/minute
 ```
 
 > [!TIP]
@@ -350,7 +395,9 @@ VITE_API_BASE_URL=http://localhost:8000
 
 ## 🧪 Test & Doğrulama
 
-Uygulama genelinde toplam **181 adet otomatik test** bulunmaktadır:
+Uygulama genelinde toplam **229 adet otomatik test** bulunmaktadır (136 backend + 93 frontend).
+
+> Test paketi `tests/conftest.py` içinde kendi test `JWT_SECRET_KEY` değerini ayarlar ve hız sınırını kapatır (hız sınırı testleri limiter'ı geçici olarak yeniden açar); yerel `.env` dosyanızdaki secret'a ihtiyaç duymaz.
 
 ### Backend Testleri (Pytest & E2E Smoke)
 
@@ -358,7 +405,7 @@ Uygulama genelinde toplam **181 adet otomatik test** bulunmaktadır:
 cd backend
 source .venv/bin/activate
 
-# 104 adet backend birim, servis ve güvenlik testini çalıştırın
+# 136 adet backend birim, servis ve güvenlik testini çalıştırın
 pytest tests/ -v
 
 # Canlı backend çalışırken uçtan uca smoke testini çalıştırın
@@ -370,7 +417,7 @@ python tests/test_e2e_smoke.py
 ```bash
 cd frontend
 
-# 77 adet Vitest bileşen, yardımcı fonksiyon ve entegrasyon testini çalıştırın
+# 93 adet Vitest bileşen, yardımcı fonksiyon ve entegrasyon testini çalıştırın
 npm test
 
 # Oxlint ile statik kod kalitesi analizi yapın
@@ -386,8 +433,10 @@ npm run build
 
 1. **HTTPS / TLS Zorunluluğu**: Production ortamında tüm istemci-sunucu trafiği mutlaka TLS 1.3 / HTTPS üzerinden geçmelidir.
 2. **Güçlü Master Password**: Master password hiçbir yerde saklanmadığı için unutulması durumunda kasa kurtarılamaz.
-3. **Gizli Anahtarların Değiştirilmesi**: Production'da `backend/.env` içerisindeki `JWT_SECRET_KEY` ve PostgreSQL parolalarını rastgele en az 64 karakterli güvenli dizgilerle değiştirin.
+3. **Gizli Anahtarların Değiştirilmesi**: `JWT_SECRET_KEY` için `openssl rand -hex 32` (64 hex karakter) kullanın; backend boş, placeholder veya 32 karakterden kısa bir secret ile başlamaz. PostgreSQL parolasını da güçlü, rastgele bir değerle değiştirin.
 4. **CORS Kısıtlaması**: `CORS_ORIGINS` alanını yalnızca uygulamanın canlıda yayınlandığı domain ile sınırlandırın.
+5. **DEBUG Kapalı**: `DEBUG` varsayılan olarak `False`'tur; production'da açmayın.
+6. **Ters Vekil (Reverse Proxy) Arkasında Hız Sınırı**: Hız sınırı istemci IP'sine göre çalışır. Backend bir proxy arkasındaysa gerçek istemci IP'sinin iletildiğinden emin olun (uvicorn `--proxy-headers --forwarded-allow-ips=<proxy_ip>`; bkz. [Backend kurulumu](#-hızlı-başlangıç--kurulum)), aksi hâlde tüm kullanıcılar tek IP gibi görünür ve aynı limiti paylaşır.
 
 ---
 
