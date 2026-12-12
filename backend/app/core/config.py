@@ -3,13 +3,16 @@ from typing import Any, List, Union
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PLACEHOLDER_SECRETS = {"your_jwt_secret_key_here"}
+_MIN_JWT_SECRET_LENGTH = 32
+
 
 class Settings(BaseSettings):
     """PassPass Application Settings."""
 
     PROJECT_NAME: str = "PassPass API"
     API_V1_STR: str = "/api/v1"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     # PostgreSQL Configuration
     POSTGRES_SERVER: str = "localhost"
@@ -31,6 +34,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Rate limiting (slowapi) for credential endpoints (/auth/login, /auth/register).
+    # Each login runs Argon2id twice (~64 MB each), so unthrottled access is a DoS vector.
+    RATE_LIMIT_ENABLED: bool = True
+    AUTH_RATE_LIMIT: str = "5/minute"
+
     # Vault KDF Configuration (Argon2id key derivation for vault encryption)
     # These parameters control how the user's password is converted into
     # a 32-byte AES-256 encryption key. Defaults follow OWASP recommendations.
@@ -49,6 +57,26 @@ class Settings(BaseSettings):
         elif isinstance(v, list):
             return v
         raise ValueError(v)
+
+    @field_validator("JWT_SECRET_KEY")
+    @classmethod
+    def validate_jwt_secret(cls, v: str) -> str:
+        """Refuse to start with a missing, placeholder or weak JWT secret."""
+        if not v or not v.strip():
+            raise ValueError(
+                "JWT_SECRET_KEY is not set. Generate one with: openssl rand -hex 32"
+            )
+        if v.strip() in _PLACEHOLDER_SECRETS:
+            raise ValueError(
+                "JWT_SECRET_KEY is still the example placeholder. "
+                "Generate one with: openssl rand -hex 32"
+            )
+        if len(v) < _MIN_JWT_SECRET_LENGTH:
+            raise ValueError(
+                f"JWT_SECRET_KEY must be at least {_MIN_JWT_SECRET_LENGTH} characters. "
+                "Generate one with: openssl rand -hex 32"
+            )
+        return v
 
     @property
     def DATABASE_URL(self) -> str:

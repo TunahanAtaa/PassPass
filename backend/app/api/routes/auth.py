@@ -1,9 +1,11 @@
 """Authentication routes: register, login, logout, and current user."""
 
-from fastapi import APIRouter, Depends, Header, Response, status
+from fastapi import APIRouter, Depends, Header, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.security import create_access_token
 from app.core.vault_session import vault_session_store
 from app.db.session import get_db
@@ -25,7 +27,10 @@ router = APIRouter()
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user",
 )
-def register(body: RegisterRequest, db: Session = Depends(get_db)) -> UserResponse:
+@limiter.limit(settings.AUTH_RATE_LIMIT)
+def register(
+    request: Request, body: RegisterRequest, db: Session = Depends(get_db),
+) -> UserResponse:
     """Create a new user account.
 
     - Validates email format and password strength.
@@ -42,7 +47,10 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)) -> UserRespon
     response_model=TokenResponse,
     summary="Login and obtain JWT",
 )
-def login(body: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+@limiter.limit(settings.AUTH_RATE_LIMIT)
+def login(
+    request: Request, body: LoginRequest, db: Session = Depends(get_db),
+) -> TokenResponse:
     """Authenticate with email and password.
 
     Returns a JWT access token and a vault_token on success.
@@ -50,6 +58,7 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     (sent via X-Vault-Token header). It is NOT the encryption key.
     Returns a generic 401 error for invalid credentials
     (does not reveal whether the email exists).
+    Rate limited per client IP (AUTH_RATE_LIMIT).
     """
     user, vault_token = auth_service.authenticate_user(
         db, email=body.email, password=body.password,

@@ -380,3 +380,85 @@ class TestLogout:
         resp = client.get(f"/api/v1/passwords/{entry_id}", headers=victim["headers"])
         assert resp.status_code == 200
 
+
+# ===========================================================================
+# Login Timing (user enumeration) Tests
+# ===========================================================================
+
+class TestLoginTimingEqualization:
+    """Unknown email must still run an Argon2 verification."""
+
+    def test_unknown_email_runs_dummy_verification(self, client: TestClient, monkeypatch):
+        from app.services import auth_service
+
+        calls = []
+        real_verify = auth_service.verify_password
+
+        def spy(password, password_hash):
+            calls.append(password_hash)
+            return real_verify(password, password_hash)
+
+        monkeypatch.setattr(auth_service, "verify_password", spy)
+
+        resp = _login_user(client, f"ghost_{uuid.uuid4().hex[:8]}@passpass.dev", "Whatever1")
+
+        assert resp.status_code == 401
+        assert calls == [auth_service._DUMMY_PASSWORD_HASH]
+
+    def test_dummy_hash_is_argon2id(self):
+        from app.services import auth_service
+        assert auth_service._DUMMY_PASSWORD_HASH.startswith("$argon2id$")
+
+    def test_unknown_email_and_wrong_password_same_response(self, client: TestClient):
+        reg = _register_user(client)
+        wrong_pw = _login_user(client, reg["email"], "WrongPassword1")
+        unknown = _login_user(client, f"ghost_{uuid.uuid4().hex[:8]}@passpass.dev", "WrongPassword1")
+
+        assert wrong_pw.status_code == unknown.status_code == 401
+        assert wrong_pw.json() == unknown.json()
+
+
+# ===========================================================================
+# Rate Limit Tests
+# ===========================================================================
+
+import pytest  # noqa: E402
+
+from app.core.rate_limit import limiter  # noqa: E402
+
+
+@pytest.fixture
+def rate_limited():
+    """Temporarily enable the (globally disabled in tests) limiter."""
+    previous = limiter.enabled
+    limiter.reset()
+    limiter.enabled = True
+    yield
+    limiter.enabled = previous
+    limiter.reset()
+
+
+class TestRateLimit:
+
+    def _limit(self) -> int:
+        return int(settings.AUTH_RATE_LIMIT.split("/")[0])
+
+    def test_login_rate_limited(self, client: TestClient, rate_limited):
+        for _ in range(self._limit()):
+            resp = _login_user(client, "nobody@passpass.dev", "Whatever1")
+            assert resp.status_code == 401
+
+        resp = _login_user(client, "nobody@passpass.dev", "Whatever1")
+        assert resp.status_code == 429
+
+    def test_register_rate_limited(self, client: TestClient, rate_limited):
+        for _ in range(self._limit()):
+            assert _register_user(client)["response"].status_code == 201
+
+        assert _register_user(client)["response"].status_code == 429
+
+    def test_limiter_can_be_disabled(self, client: TestClient):
+        """With the limiter disabled (test default) there is no throttling."""
+        assert limiter.enabled is False
+        for _ in range(self._limit() + 2):
+            assert _login_user(client, "nobody@passpass.dev", "Whatever1").status_code == 401

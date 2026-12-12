@@ -14,6 +14,7 @@ Login flow:
 """
 
 import base64
+import secrets
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -23,6 +24,13 @@ from app.core.security import hash_password, verify_password
 from app.core.vault_session import vault_session_store
 from app.models.user import User
 from app.repositories import user_repository
+
+# Argon2id hash of a random, unknowable password. When a login targets an
+# email that does not exist we still run verify_password against this hash,
+# so the response time matches the "wrong password" path and does not reveal
+# which emails are registered. Computed once at import time so the first
+# request is not slower than the rest.
+_DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(32))
 
 
 def register_user(db: Session, email: str, password: str) -> User:
@@ -80,6 +88,8 @@ def authenticate_user(db: Session, email: str, password: str) -> tuple[User, str
 
     user = user_repository.get_user_by_email(db, email)
     if user is None:
+        # Equalize timing with the wrong-password path (see _DUMMY_PASSWORD_HASH).
+        verify_password(password, _DUMMY_PASSWORD_HASH)
         raise credentials_exception
 
     if not verify_password(password, user.password_hash):
