@@ -7,6 +7,7 @@
  */
 
 import React, { useState } from 'react';
+import { ServiceIcon } from './ServiceIcon';
 import type { PasswordListItem } from '../../types/password';
 
 interface PasswordCardProps {
@@ -28,8 +29,6 @@ export const PasswordCard: React.FC<PasswordCardProps> = ({
 }) => {
   const [copiedPassword, setCopiedPassword] = useState<boolean>(false);
   const [isCopying, setIsCopying] = useState<boolean>(false);
-
-  const initial = item.title.charAt(0).toUpperCase() || 'P';
 
   const handleQuickCopy = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -59,9 +58,7 @@ export const PasswordCard: React.FC<PasswordCardProps> = ({
       aria-label={`${item.title} kaydının detaylarını görüntüle`}
     >
       <div className="password-card-header">
-        <div className="password-card-avatar">
-          <span>{initial}</span>
-        </div>
+        <ServiceIcon url={item.url} title={item.title} size="sm" />
 
         <div className="password-card-title-group">
           <h3 className="password-card-title">{item.title}</h3>

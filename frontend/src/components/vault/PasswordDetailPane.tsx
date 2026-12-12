@@ -9,6 +9,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { passwordService } from '../../services/password.service';
+import { ServiceIcon } from './ServiceIcon';
 import type { PasswordResponse } from '../../types/password';
 
 interface PasswordDetailPaneProps {
@@ -101,7 +102,6 @@ export const PasswordDetailPane: React.FC<PasswordDetailPaneProps> = ({
     );
   }
 
-  const initial = data?.title.charAt(0).toUpperCase() || 'P';
   const formattedDate = data
     ? new Date(data.updated_at).toLocaleDateString('tr-TR', {
         day: '2-digit',
@@ -134,9 +134,7 @@ export const PasswordDetailPane: React.FC<PasswordDetailPaneProps> = ({
           {/* Large Prominent Header */}
           <div className="detail-pane-header">
             <div className="detail-header-title-group">
-              <div className="detail-header-avatar">
-                <span>{initial}</span>
-              </div>
+              <ServiceIcon url={data.url} title={data.title} size="md" />
               <div>
                 <h2 className="detail-header-title">
                   Şifre Detayı: <span className="detail-title-highlight">{data.title}</span>

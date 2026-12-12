@@ -70,9 +70,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
         {children}
       </main>
 
-      <footer className="app-footer">
-        <p>PassPass Şifre Yöneticisi &bull; Argon2id + AES-256-GCM Uçtan Uca Güvenli Kasa</p>
-      </footer>
+      {!isAuthenticated && (
+        <footer className="app-footer">
+          <p>PassPass Şifre Yöneticisi &bull; Argon2id + AES-256-GCM Uçtan Uca Güvenli Kasa</p>
+        </footer>
+      )}
     </div>
   );
 };
